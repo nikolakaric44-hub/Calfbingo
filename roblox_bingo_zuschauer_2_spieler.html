@@ -1,0 +1,81 @@
+<!doctype html>
+<html lang="de">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Roblox Bingo – Zuschauer + 2 Spieler</title>
+<style>
+*{box-sizing:border-box}body{margin:0;padding:20px;background:#101522;color:#f5f7fb;font:15px system-ui,Arial,sans-serif}
+main{max-width:950px;margin:auto}.head{text-align:center}.head h1{margin:8px 0}.muted,.small{color:#aab6ca}.panel{background:#1a2335;border:1px solid #34415a;border-radius:16px;padding:16px;margin:12px 0}
+.controls{display:flex;gap:9px;flex-wrap:wrap}.controls input{flex:1;min-width:150px;padding:12px;background:#0e1522;color:white;border:1px solid #40516e;border-radius:10px}
+button{border:0;border-radius:10px;padding:11px 15px;background:#354763;color:white;font-weight:700;cursor:pointer}button.primary{background:#276fcb}button:disabled{opacity:.5;cursor:not-allowed}
+.players{display:flex;gap:10px;flex-wrap:wrap}.player{flex:1;min-width:170px;padding:12px;background:#111a2a;border-radius:12px;border:1px solid #34415a}.dot{display:inline-block;width:11px;height:11px;border-radius:50%;margin-right:7px}.blue{background:#2787ff}.red{background:#f04d5e}.board{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:7px;margin-top:14px}
+.cell{aspect-ratio:1/1;min-height:64px;padding:5px;border:1px solid #40516e;border-radius:10px;background:#26334a;color:white;font-size:clamp(10px,1.5vw,14px);line-height:1.2;overflow-wrap:anywhere;display:flex;align-items:center;justify-content:center;text-align:center}
+.owner-blue{background:#1559a8;border-color:#56a4ff}.owner-red{background:#a82c3c;border-color:#ff8290}.status{margin-top:10px;color:#c3cee0}.small{font-size:12px;line-height:1.5}.legend{display:flex;gap:18px;flex-wrap:wrap;margin-top:12px;color:#c3cee0}
+@media(max-width:520px){body{padding:10px}.panel{padding:11px}.board{gap:4px}.cell{min-height:48px;padding:3px;border-radius:7px}}
+</style></head>
+<body><main>
+<header class="head"><h1>🎮 Roblox Bingo 6×6</h1><p class="muted">Du schaust zu – deine zwei Freunde spielen gegeneinander.</p></header>
+<section class="panel">
+ <b>Du bist der Zuschauer / Spielleiter</b>
+ <div class="controls" style="margin-top:10px"><button class="primary" id="create">Zuschauer-Raum erstellen</button><input id="code" maxlength="6" placeholder="Raumcode" aria-label="Raumcode"><button id="join">Als Spieler beitreten</button></div>
+ <div class="status" id="status">Erstelle einen Raum und schicke beiden Freunden den Link und den Raumcode.</div><div class="small" id="room"></div>
+</section>
+<section class="panel">
+ <div class="players">
+  <div class="player"><span class="dot blue"></span><b>Spieler 1 – Blau</b><div class="small" id="blueState">Wartet auf Spieler</div></div>
+  <div class="player"><span class="dot red"></span><b>Spieler 2 – Rot</b><div class="small" id="redState">Wartet auf Spieler</div></div>
+ </div>
+ <div class="legend"><span>🔵 Blau</span><span>🔴 Rot</span><span>⬛ Frei</span></div>
+ <div class="board" id="board"></div>
+ <div class="controls" style="margin-top:14px"><button id="reset" disabled>Alle Felder zurücksetzen</button><button id="copy" disabled>Raumcode kopieren</button></div>
+ <p class="small">Es gibt KEINEN automatischen Sieg und keine Begrenzung bei einer Reihe. Die beiden Freunde können so lange Felder markieren, bis alle Felder belegt sind. Ein bereits markiertes Feld kann niemand mehr übernehmen.</p>
+</section>
+<p class="small">Für gemeinsames Spielen muss diese HTML-Datei einmal online veröffentlicht werden (z. B. GitHub Pages). Beide Freunde öffnen denselben Link und geben den Raumcode ein. Die Verbindung läuft über PeerJS.</p>
+</main>
+<script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js"></script>
+<script>
+const tasks=["Reite einen Drachen","Töte 10 Spieler","Finde einen geheimen Raum","Gewinne 3 Runden","Springe von der höchsten Stelle","Finde 5 versteckte Items","Besiege einen Boss","Überlebe 10 Minuten","Stehle jemandem ein Item","Werde einmal verhaftet","Finde einen seltenen Gegenstand","Töte einen Spieler mit einem Auto","Kaufe ein Haustier","Fliege 2 Minuten","Besiege 3 Gegner hintereinander","Finde einen geheimen Weg","Werde 5-mal getötet","Erreiche Level 10","Finde einen Glitch","Gewinne ein Rennen","Überlebe mit 1 HP","Baue ein Haus","Finde einen legendären Drop","Töte 5 NPCs","Benutze 3 verschiedene Waffen","Finde einen versteckten NPC","Werde Millionär im Spiel","Entkomme aus einem Gefängnis","Fahre ein Fahrzeug","Besiege einen Drachen","Schaffe einen Obby ohne zu sterben","Finde eine geheime Insel","Tausche ein Item","Gewinne gegen einen Freund","Erreiche den höchsten Punkt","Mache einen anderen Spieler zum Teammitglied"];
+const $=id=>document.getElementById(id);let peer=null,host=false,roomCode="",conns=[],myRole=null,state=Array(36).fill(null),connected=false;
+function status(s){$("status").textContent=s}
+function render(){
+ $("board").innerHTML="";
+ tasks.forEach((t,i)=>{let b=document.createElement("button");b.className="cell"+(state[i]?" owner-"+state[i]:"");b.textContent=t;b.disabled=true;$("board").appendChild(b)});
+ $("blueState").textContent=conns.some(c=>c.role==="blue"&&c.open)?"Verbunden":"Wartet auf Spieler";
+ $("redState").textContent=conns.some(c=>c.role==="red"&&c.open)?"Verbunden":"Wartet auf Spieler";
+ $("reset").disabled=!host;$("copy").disabled=!roomCode;
+}
+function broadcast(){conns.forEach(c=>{if(c.open)c.send({type:"state",state})});render()}
+function connectPlayer(c){
+ const used=conns.map(x=>x.role);const role=!used.includes("blue")?"blue":!used.includes("red")?"red":null;
+ if(!role){c.on("open",()=>c.send({type:"full"}));c.close();return}
+ c.role=role;conns.push(c);
+ c.on("open",()=>{c.send({type:"assigned",role,state});status((role==="blue"?"Blau":"Rot")+" ist beigetreten. Warte auf den zweiten Spieler.");render()});
+ c.on("data",msg=>{if(msg&&msg.type==="claim"&&Number.isInteger(msg.index)&&msg.index>=0&&msg.index<36&&!state[msg.index]){state[msg.index]=role;broadcast()}});
+ c.on("close",()=>{conns=conns.filter(x=>x!==c);render()});
+ c.on("error",()=>{conns=conns.filter(x=>x!==c);render()});
+ render();
+}
+$("create").onclick=()=>{
+ if(!window.Peer){status("PeerJS konnte nicht geladen werden. Prüfe deine Internetverbindung.");return}
+ if(peer)peer.destroy();host=true;conns=[];state=Array(36).fill(null);roomCode=Math.random().toString(36).slice(2,8).toUpperCase();status("Erstelle Zuschauer-Raum …");
+ peer=new Peer("rb-bingo-"+roomCode.toLowerCase());
+ peer.on("open",()=>{status("Raum bereit! Schicke deinen Freunden den Link und diesen Code.");$("room").textContent="Raumcode: "+roomCode+" · Du bist Zuschauer.";render()});
+ peer.on("connection",connectPlayer);peer.on("error",()=>status("Raum konnte nicht erstellt werden. Bitte erneut versuchen."));
+};
+$("join").onclick=()=>{
+ const code=$("code").value.trim().toUpperCase();if(!/^[A-Z0-9]{6}$/.test(code)){status("Bitte einen gültigen 6-stelligen Raumcode eingeben.");return}
+ if(!window.Peer){status("PeerJS konnte nicht geladen werden.");return}
+ if(peer)peer.destroy();host=false;myRole=null;roomCode=code;peer=new Peer();
+ peer.on("open",()=>{const c=peer.connect("rb-bingo-"+code.toLowerCase(),{reliable:true});c.on("open",()=>status("Verbunden – warte auf deine Farbe …"));c.on("data",msg=>{
+  if(msg.type==="assigned"){myRole=msg.role;state=msg.state;status("Du spielst "+(myRole==="blue"?"BLAU":"ROT")+"! Klicke freie Felder an.");render()}
+  if(msg.type==="state"){state=msg.state;render()}
+  if(msg.type==="full")status("Der Raum ist voll. Es spielen bereits zwei Freunde.");
+ });c.on("error",()=>status("Verbindung fehlgeschlagen. Prüfe den Code."));});
+ peer.on("error",()=>status("Verbindung fehlgeschlagen. Prüfe den Raumcode."));
+ // Spieler-Ansicht: Klicks auf die Felder senden
+ $("board").onclick=e=>{const btn=e.target.closest("button.cell");if(!btn||!myRole)return;const idx=[...$("board").children].indexOf(btn);if(idx>=0&&!state[idx]){const c=peer.connections["rb-bingo-"+code.toLowerCase()]?.[0];if(c&&c.open)c.send({type:"claim",index:idx})}};
+};
+$("reset").onclick=()=>{state=Array(36).fill(null);broadcast();status("Alle Felder wurden zurückgesetzt.")};
+$("copy").onclick=async()=>{try{await navigator.clipboard.writeText(roomCode);status("Raumcode kopiert: "+roomCode)}catch(e){status("Raumcode: "+roomCode)}};
+render();
+</script></body></html>
